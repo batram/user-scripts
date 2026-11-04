@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TikTok "Not interested" Hotkey
 // @namespace    http://tampermonkey.net
-// @version      1.2
+// @version      1.3
 // @homepageURL  https://github.com/batram/user-scripts
 // @supportURL   https://github.com/batram/user-scripts/issues
 // @updateURL    https://raw.githubusercontent.com/batram/user-scripts/master/tiktok-not-interested-hotkey.user.js
@@ -83,8 +83,9 @@
 
             if (more.getAttribute('aria-expanded') !== 'true') more.click();
 
-            const popover = await waitFor(POPOVER_SEL, POPOVER_TIMEOUT);
-            const item = popover && popover.querySelector(ITEM_SEL);
+            // Wait for the item itself, not just the popover: TikTok sets "--open" on an empty
+            // popover a few ms before rendering its menu items.
+            const item = await waitFor(`${POPOVER_SEL} ${ITEM_SEL}`, POPOVER_TIMEOUT);
             if (!item) {
                 console.warn('[tiktok-not-interested] "Not interested" item not found');
                 if (more.getAttribute('aria-expanded') === 'true') more.click(); // close it again
