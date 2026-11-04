@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         TikTok "Not interested" Hotkey
 // @namespace    http://tampermonkey.net
-// @version      1.4
+// @version      1.5
 // @homepageURL  https://github.com/batram/user-scripts
 // @supportURL   https://github.com/batram/user-scripts/issues
 // @updateURL    https://raw.githubusercontent.com/batram/user-scripts/master/tiktok-not-interested-hotkey.user.js
 // @downloadURL  https://raw.githubusercontent.com/batram/user-scripts/master/tiktok-not-interested-hotkey.user.js
-// @description  Press 0 on the TikTok feed to mark the current video as "Not interested"; press Numpad 1 to block the video's creator
+// @description  Press 0 on the TikTok feed to mark the current video as "Not interested"; press Numpad 1 to block the video's creator; LIVE streams on the For You feed are skipped automatically
 // @author       mjb
 // @match        https://www.tiktok.com/*
 // @icon         https://www.tiktok.com/favicon.ico
@@ -20,6 +20,7 @@
 
     const HOTKEY = '0';                 // e.key, no modifiers: mark "Not interested"
     const BLOCK_HOTKEY = 'Numpad1';     // e.code, no modifiers: block the creator (null disables it)
+    const AUTO_SKIP_LIVE = true;        // skip LIVE streams on the For You feed
     const POPOVER_TIMEOUT = 1500;       // ms to wait for the "..." popover to render
     const PROFILE_TIMEOUT = 15000;      // ms to wait for the hidden profile page to load
 
@@ -30,6 +31,11 @@
     //   .TUXPopover-popover--open                           the open popover
     //   [data-e2e="more-menu-popover_not-interested"]       the menu item
     //   a[data-e2e="video-author-avatar"]                   creator avatar, href="/@handle"
+    //   button[data-e2e="feed-navigation-next"]             the feed's "next video" arrow
+    // A LIVE stream in the feed (2026-11) is an ordinary article that has, instead of like-icon etc.:
+    //   [data-e2e="live-like-icon"], [data-e2e="live-share-icon"]
+    //   a[href^="/@handle/live"]                            "Click to watch LIVE" link
+    //   div[class*="RecommendLivePlayer"]                   the live player
     // On a profile page (2026-11):
     //   button[data-e2e="user-more"]                        the "..." (Actions) button
     //   popover [role=button] with text "Block"             the menu item (no data-e2e of its own)
@@ -41,6 +47,9 @@
     const AVATAR_SEL = 'a[data-e2e="video-author-avatar"]';
     const USER_MORE_SEL = 'button[data-e2e="user-more"]';
     const BLOCK_CONFIRM_SEL = 'button[data-e2e="block-popup-block-btn"]';
+    const NEXT_SEL = 'button[data-e2e="feed-navigation-next"]';
+    // Not the /live link alone: a normal video's avatar links there too while its creator is streaming.
+    const LIVE_SEL = '[data-e2e="live-like-icon"], [data-e2e="live-share-icon"], [class*="RecommendLivePlayer"]';
 
     const log = (...a) => console.warn('[tiktok-not-interested]', ...a);
 
@@ -159,6 +168,38 @@
             setTimeout(() => frame.remove(), 1000);
         }
     }
+
+    // The feed item filling the viewport. Unlike currentArticle() this ignores playback state:
+    // a LIVE item's player is not a plain <video> and a paused video must still count.
+    function visibleArticle() {
+        let best = null, bestD = Infinity;
+        for (const a of document.querySelectorAll(ARTICLE_SEL)) {
+            const d = Math.abs(a.getBoundingClientRect().top);
+            if (d < bestD) { best = a; bestD = d; }
+        }
+        return best && bestD < innerHeight / 2 ? best : null;
+    }
+
+    // Each LIVE is skipped once, keyed by its /@handle/live link, so scrolling back up to one
+    // on purpose leaves it alone.
+    const skippedLives = new Set();
+
+    function skipLiveIfShown() {
+        if (!/^\/(foryou)?$/.test(location.pathname)) return;
+        const article = visibleArticle();
+        const marker = article && article.querySelector(LIVE_SEL);
+        if (!marker) return;
+        const link = article.querySelector('a[href*="/live"]');
+        const key = (link && link.getAttribute('href').split('?')[0]) || article.dataset.scrollIndex || '';
+        if (skippedLives.has(key)) return;
+        const next = document.querySelector(NEXT_SEL);
+        if (!next || next.disabled) return;
+        skippedLives.add(key);
+        log(`skipping LIVE ${key}`);
+        next.click();
+    }
+
+    if (AUTO_SKIP_LIVE) setInterval(skipLiveIfShown, 500);
 
     async function run(action) {
         if (busy) return;
