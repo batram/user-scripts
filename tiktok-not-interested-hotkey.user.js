@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TikTok "Not interested" Hotkey
 // @namespace    http://tampermonkey.net
-// @version      1.1
+// @version      1.2
 // @homepageURL  https://github.com/batram/user-scripts
 // @supportURL   https://github.com/batram/user-scripts/issues
 // @updateURL    https://raw.githubusercontent.com/batram/user-scripts/master/tiktok-not-interested-hotkey.user.js
@@ -23,7 +23,8 @@
 
     // Selectors observed on tiktok.com/foryou (2026-09):
     //   article[data-e2e="recommend-list-item-container"]   one feed item
-    //   button[data-e2e="more-menu-icon"]                   the "..." button
+    //   button[data-e2e="more-menu-icon"]                   the "..." button (2026-11: outside the
+    //                                                       article, in the shared player column)
     //   .TUXPopover-popover--open                           the open popover
     //   [data-e2e="more-menu-popover_not-interested"]       the menu item
     const ARTICLE_SEL = 'article[data-e2e="recommend-list-item-container"]';
@@ -74,8 +75,10 @@
         busy = true;
         try {
             const article = currentArticle();
-            // On single-video pages there is no article; take the first "..." on the page.
-            const more = (article || document).querySelector(MORE_SEL);
+            // Older layout: each article has its own "...". Current layout (2026-11) renders one shared
+            // player column (data-e2e="anchoring-playback-chrome") outside the articles, and
+            // single-video pages have no article at all; in both cases take the page's "...".
+            const more = (article && article.querySelector(MORE_SEL)) || document.querySelector(MORE_SEL);
             if (!more) { console.warn('[tiktok-not-interested] no "..." button found'); return; }
 
             if (more.getAttribute('aria-expanded') !== 'true') more.click();
