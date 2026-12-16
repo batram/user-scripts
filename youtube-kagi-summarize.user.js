@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Kagi Summarize Button
 // @namespace    http://tampermonkey.net
-// @version      1.11
+// @version      1.12
 // @homepageURL  https://github.com/batram/user-scripts
 // @supportURL   https://github.com/batram/user-scripts/issues
 // @updateURL    https://raw.githubusercontent.com/batram/user-scripts/master/youtube-kagi-summarize.user.js
@@ -57,6 +57,7 @@
     const POPUP_CONTAINER_SELECTOR = 'ytd-popup-container, tp-yt-iron-dropdown';
 
     let lastClickedVideoUrl = '';
+    let menuFrame = 0;
 
     // ---------------------------------------------------------------------
     // Helpers — no innerHTML anywhere (avoids CSP / Trusted Types sinks,
@@ -172,6 +173,7 @@
         if (target.closest(POPUP_CONTAINER_SELECTOR)) return;
 
         // Any other press opens a different (or no) popup — drop stale context and items
+        cancelAnimationFrame(menuFrame);
         lastClickedVideoUrl = '';
         removeInjectedMenuItems();
 
@@ -193,14 +195,28 @@
     // ---------------------------------------------------------------------
     // 3. Add "Summarize with Kagi" entry to the popup context menu
     // ---------------------------------------------------------------------
-    function injectDropdownMenuButton() {
-        // Only for popups opened from a video's "more actions" button
+    // YouTube can reuse a hidden list. Wait for the opened menu to have
+    // layout, then insert once. DOM mutations must never re-arm insertion.
+    document.addEventListener('click', (event) => {
         if (!lastClickedVideoUrl) return;
-        const popupMenu = document.querySelector(POPUP_MENU_SELECTOR);
-        if (!popupMenu || popupMenu.querySelector('.kagi-dropdown-item')) return;
+        if (!event.target.closest?.(ACTION_BUTTON_SELECTOR)) return;
         const videoUrl = lastClickedVideoUrl;
+        lastClickedVideoUrl = '';
+        const deadline = performance.now() + 1500;
+        menuFrame = requestAnimationFrame(function waitForMenu() {
+            for (const menu of document.querySelectorAll(POPUP_MENU_SELECTOR)) {
+                if (!menu.offsetWidth || !menu.firstElementChild) continue;
+                injectDropdownMenuButton(menu, videoUrl);
+                return;
+            }
+            if (performance.now() < deadline) menuFrame = requestAnimationFrame(waitForMenu);
+        });
+    }, true);
 
-        const menuItem = el('yt-list-item-view-model', {
+    function injectDropdownMenuButton(popupMenu, videoUrl) {
+        if (popupMenu.querySelector('.kagi-dropdown-item')) return;
+        // YouTube's custom list item resets its classes when connected.
+        const menuItem = el('div', {
             class: 'kagi-dropdown-item ytListItemViewModelHost',
             role: 'menuitem',
             tabindex: '0',
@@ -249,7 +265,6 @@
     // ---------------------------------------------------------------------
     function tick() {
         if (location.pathname === '/watch') injectWatchPageButton();
-        injectDropdownMenuButton();
     }
 
     const observer = new MutationObserver(tick);
