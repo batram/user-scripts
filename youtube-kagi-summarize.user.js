@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube Kagi Summarize Button
 // @namespace    http://tampermonkey.net
-// @version      1.12
+// @version      1.13
 // @homepageURL  https://github.com/batram/user-scripts
 // @supportURL   https://github.com/batram/user-scripts/issues
 // @updateURL    https://raw.githubusercontent.com/batram/user-scripts/master/youtube-kagi-summarize.user.js
@@ -95,6 +95,43 @@
         } catch (e) {
             return url;
         }
+    }
+
+    // The item's click is handled in the capture phase, so YouTube's own
+    // outside-click handler never runs and the menu would stay open.
+    // Ask the dropdown to close itself, with keyboard/backdrop fallbacks for
+    // popups that do not expose close().
+    function pressEscape() {
+        const event = new KeyboardEvent('keydown', {
+            key: 'Escape',
+            code: 'Escape',
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+        });
+        // Legacy properties some handlers still read
+        Object.defineProperty(event, 'keyCode', { get: () => 27 });
+        Object.defineProperty(event, 'which', { get: () => 27 });
+        document.dispatchEvent(event);
+    }
+
+    function closePopupMenu(anchorEl) {
+        const dropdown = anchorEl.closest?.('tp-yt-iron-dropdown');
+
+        if (dropdown && typeof dropdown.close === 'function') {
+            dropdown.close();
+            // A renderer can ignore close() while it re-renders — confirm on the
+            // next frame and fall back to Escape if the menu is still up.
+            requestAnimationFrame(() => {
+                if (!dropdown.isConnected || !dropdown.opened) return;
+                pressEscape();
+            });
+            return;
+        }
+
+        const backdrop = document.querySelector('tp-yt-iron-overlay-backdrop[opened]');
+        if (backdrop) backdrop.click();
+        else pressEscape();
     }
 
     function openKagiSummary(videoUrl) {
@@ -251,9 +288,11 @@
         menuItem.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            openKagiSummary(videoUrl);
+            // Close the menu before opening the tab, so the popup never lingers
+            // behind the new one (and focus restoration cannot fight the tab).
+            closePopupMenu(popupMenu);
             menuItem.remove();
-            document.body.click(); // close the popup
+            openKagiSummary(videoUrl);
         }, true);
 
         popupMenu.insertBefore(menuItem, popupMenu.firstChild);
